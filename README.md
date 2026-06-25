@@ -14,8 +14,12 @@ reliably even on a 160×160 Palm screen. The app works on both classic
 
 ## Status
 
-- v1 source complete: manual entry → MECARD → QR render, fields remembered.
-- Not yet built (toolchain install pending).
+- Built and verified scanning on iPhone/Android (commit `af98acb`).
+- Stores up to 5 contacts; tap push buttons 1–5 to switch card, then
+  Generate QR for the active one. App has a QR-style launcher icon
+  (`tools/make_icons.py`).
+- Build with: `docker run --rm --platform linux/amd64 -v "$PWD":/work palmqr-build bash -c 'make'`
+  (build the image once from `.docker/Dockerfile`).
 
 ## Layout
 
