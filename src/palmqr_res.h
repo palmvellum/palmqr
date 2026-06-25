@@ -1,0 +1,26 @@
+/* Resource IDs — shared between palmqr.c and palmqr.rcp */
+#ifndef PALMQR_RES_H
+#define PALMQR_RES_H
+
+/* Main entry form */
+#define MainForm        1000
+#define NameField       1010
+#define PhoneField      1011
+#define EmailField      1012
+#define OrgField        1013
+#define GenButton       1020
+
+/* QR display form */
+#define QRForm          1100
+#define DoneButton      1110
+
+/* Menu */
+#define MainMenu        1200
+#define ClearCmd        1210
+#define AboutCmd        1220
+
+/* String / alert */
+#define AboutAlert      1300
+#define TooBigAlert     1310
+
+#endif /* PALMQR_RES_H */

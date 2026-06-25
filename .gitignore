@@ -1,0 +1,6 @@
+build/*.o
+build/*.bin
+build/palmqr
+build/*.prc
+build/.res.stamp
+.DS_Store

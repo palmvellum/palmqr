@@ -1,0 +1,56 @@
+#include "palmqr_res.h"
+
+/* ---- Main form: manual entry of contact fields ---- */
+FORM ID MainForm AT (0 0 160 160)
+USABLE
+MENUID MainMenu
+BEGIN
+    TITLE "PalmQR Card"
+
+    LABEL "Name:"  AUTOID AT (4 20)
+    FIELD ID NameField  AT (46 19 110 12) UNDERLINED SINGLELINE MAXCHARS 60
+
+    LABEL "Phone:" AUTOID AT (4 36)
+    FIELD ID PhoneField AT (46 35 110 12) UNDERLINED SINGLELINE MAXCHARS 40
+
+    LABEL "Email:" AUTOID AT (4 52)
+    FIELD ID EmailField AT (46 51 110 12) UNDERLINED SINGLELINE MAXCHARS 60
+
+    LABEL "Org:"   AUTOID AT (4 68)
+    FIELD ID OrgField   AT (46 67 110 12) UNDERLINED SINGLELINE MAXCHARS 60
+
+    BUTTON "Generate QR" ID GenButton AT (40 92 80 14)
+END
+
+/* ---- QR display form: drawn by code ---- */
+FORM ID QRForm AT (0 0 160 160)
+USABLE
+BEGIN
+    TITLE "Scan with phone"
+    BUTTON "Done" ID DoneButton AT (60 146 40 12)
+END
+
+MENU ID MainMenu
+BEGIN
+    PULLDOWN "Card"
+    BEGIN
+        MENUITEM "Clear fields" ID ClearCmd  "C"
+        MENUITEM "About"        ID AboutCmd
+    END
+END
+
+ALERT ID AboutAlert
+INFORMATION
+BEGIN
+    TITLE "About PalmQR"
+    MESSAGE "PalmQR Card\nEnter a contact, tap Generate QR, then scan with an iPhone or Android camera to add the contact (vCard / MECARD)."
+    BUTTONS "OK"
+END
+
+ALERT ID TooBigAlert
+WARNING
+BEGIN
+    TITLE "Too much data"
+    MESSAGE "The contact is too large to fit in a QR code. Please shorten the fields."
+    BUTTONS "OK"
+END
