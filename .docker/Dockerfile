@@ -21,10 +21,21 @@ RUN mkdir -p /opt/palmdev \
  && palmdev-prep
 
 # pilrc 3.2 (resource compiler)
+# Patch: bitmap.c declares BITMAPINFOHEADER's biWidth/biHeight/biX/YPelsPerMeter
+# as native `long`. On LP64 (64-bit Linux) long=8 bytes, so the struct overlay
+# misaligns and biBitCount is read from the wrong offset -> every BMP is
+# rejected as "not monochrome". Force those fields to 32-bit (PILRC_ULONG).
 RUN curl -fsSL -o /tmp/pilrc.tar.gz \
     https://downloads.sourceforge.net/project/pilrc/pilrc/3.2/pilrc-3.2.tar.gz \
  && tar -xzf /tmp/pilrc.tar.gz -C /tmp \
- && cd /tmp/pilrc-3.2 && ./unix/configure && make \
+ && cd /tmp/pilrc-3.2 \
+ && sed -i \
+    -e 's/^  long biWidth;/  PILRC_ULONG biWidth;/' \
+    -e 's/^  long biHeight;/  PILRC_ULONG biHeight;/' \
+    -e 's/^  long biXPelsPerMeter;/  PILRC_ULONG biXPelsPerMeter;/' \
+    -e 's/^  long biYPelsPerMeter;/  PILRC_ULONG biYPelsPerMeter;/' \
+    bitmap.c \
+ && ./unix/configure && make \
  && cp pilrc /usr/local/bin/pilrc \
  && rm -rf /tmp/pilrc.tar.gz /tmp/pilrc-3.2
 

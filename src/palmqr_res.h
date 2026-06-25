@@ -10,6 +10,14 @@
 #define OrgField        1013
 #define GenButton       1020
 
+/* Card selector: 5 push buttons in one group (IDs must stay contiguous) */
+#define Card1Button     1030
+#define Card2Button     1031
+#define Card3Button     1032
+#define Card4Button     1033
+#define Card5Button     1034
+#define CardGroup       1
+
 /* QR display form */
 #define QRForm          1100
 #define DoneButton      1110

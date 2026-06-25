@@ -19,7 +19,9 @@
 
 #define appFileCreator  'PQRc'
 #define appPrefID       0x00
-#define appPrefVersion  1
+#define appPrefVersion  2          /* v2: 5-card storage */
+
+#define NUM_CARDS       5
 
 /* ---- Globals ---- */
 /* qrcodegen needs two byte buffers; keep them global to avoid blowing the
@@ -28,13 +30,23 @@ static uint8_t  gQr[QR_BUFLEN];
 static uint8_t  gTmp[QR_BUFLEN];
 static Boolean  gQrValid = false;     /* gQr holds a rendered code */
 
-/* Persisted field contents. */
+/* One saved contact. */
 typedef struct {
     char name[64];
     char phone[48];
     char email[64];
     char org[64];
+} PalmQRCard;
+
+/* Persisted blob: 5 cards plus the last-selected slot. */
+typedef struct {
+    PalmQRCard card[NUM_CARDS];
+    UInt8      current;
 } PalmQRPrefs;
+
+/* In-memory working copy of all cards + the active slot (0..NUM_CARDS-1). */
+static PalmQRCard gCards[NUM_CARDS];
+static UInt8      gCurrent = 0;
 
 /* ---------------------------------------------------------------- */
 /* Helpers                                                          */
@@ -90,14 +102,14 @@ static void SetFieldText(FormType *frm, UInt16 fieldID, const char *str)
         MemHandleFree(old);
 }
 
-/* Build a MECARD string from the current form fields.
+/* Build a MECARD string from a saved card.
  * Returns length, or 0 if nothing to encode. */
-static UInt16 BuildMecard(FormType *frm, char *buf, UInt16 cap)
+static UInt16 BuildMecard(const PalmQRCard *card, char *buf, UInt16 cap)
 {
-    const char *name  = GetFieldText(frm, NameField);
-    const char *phone = GetFieldText(frm, PhoneField);
-    const char *email = GetFieldText(frm, EmailField);
-    const char *org   = GetFieldText(frm, OrgField);
+    const char *name  = card->name;
+    const char *phone = card->phone;
+    const char *email = card->email;
+    const char *org   = card->org;
     UInt16 pos = 0;
 
     if ((name == NULL || name[0] == '\0') &&
@@ -191,21 +203,6 @@ static void DrawQr(void)
 /* Prefs                                                            */
 /* ---------------------------------------------------------------- */
 
-static void LoadPrefsInto(FormType *frm)
-{
-    PalmQRPrefs prefs;
-    UInt16 size = sizeof(prefs);
-    Int16 ver;
-
-    ver = PrefGetAppPreferences(appFileCreator, appPrefID, &prefs, &size, true);
-    if (ver != appPrefVersion || size != sizeof(prefs))
-        return;
-    SetFieldText(frm, NameField,  prefs.name);
-    SetFieldText(frm, PhoneField, prefs.phone);
-    SetFieldText(frm, EmailField, prefs.email);
-    SetFieldText(frm, OrgField,   prefs.org);
-}
-
 static void CopyField(char *dst, UInt16 cap, const char *src)
 {
     if (src == NULL) { dst[0] = '\0'; return; }
@@ -213,38 +210,87 @@ static void CopyField(char *dst, UInt16 cap, const char *src)
     dst[cap - 1] = '\0';
 }
 
-static void SavePrefsFrom(FormType *frm)
+/* Load all saved cards from prefs into gCards/gCurrent.
+ * Starts from a clean (empty) set when no compatible prefs exist. */
+static void LoadAllPrefs(void)
 {
     PalmQRPrefs prefs;
-    CopyField(prefs.name,  sizeof(prefs.name),  GetFieldText(frm, NameField));
-    CopyField(prefs.phone, sizeof(prefs.phone), GetFieldText(frm, PhoneField));
-    CopyField(prefs.email, sizeof(prefs.email), GetFieldText(frm, EmailField));
-    CopyField(prefs.org,   sizeof(prefs.org),   GetFieldText(frm, OrgField));
+    UInt16 size = sizeof(prefs);
+    Int16 ver;
+
+    MemSet(gCards, sizeof(gCards), 0);
+    gCurrent = 0;
+
+    ver = PrefGetAppPreferences(appFileCreator, appPrefID, &prefs, &size, true);
+    if (ver != appPrefVersion || size != sizeof(prefs))
+        return;
+    MemMove(gCards, prefs.card, sizeof(gCards));
+    if (prefs.current < NUM_CARDS)
+        gCurrent = prefs.current;
+}
+
+/* Write gCards/gCurrent back to prefs. */
+static void SaveAllPrefs(void)
+{
+    PalmQRPrefs prefs;
+    MemMove(prefs.card, gCards, sizeof(gCards));
+    prefs.current = gCurrent;
     PrefSetAppPreferences(appFileCreator, appPrefID, appPrefVersion,
                           &prefs, sizeof(prefs), true);
+}
+
+/* Copy a card's values into the on-screen fields. */
+static void FieldsFromCard(FormType *frm, const PalmQRCard *card)
+{
+    SetFieldText(frm, NameField,  card->name);
+    SetFieldText(frm, PhoneField, card->phone);
+    SetFieldText(frm, EmailField, card->email);
+    SetFieldText(frm, OrgField,   card->org);
+}
+
+/* Capture the on-screen fields into a card. */
+static void CardFromFields(FormType *frm, PalmQRCard *card)
+{
+    CopyField(card->name,  sizeof(card->name),  GetFieldText(frm, NameField));
+    CopyField(card->phone, sizeof(card->phone), GetFieldText(frm, PhoneField));
+    CopyField(card->email, sizeof(card->email), GetFieldText(frm, EmailField));
+    CopyField(card->org,   sizeof(card->org),   GetFieldText(frm, OrgField));
 }
 
 /* ---------------------------------------------------------------- */
 /* Generate                                                         */
 /* ---------------------------------------------------------------- */
 
-/* Build MECARD from fields and encode into gQr. Returns true on success. */
+/* Capture edits into the active card, persist, and encode it into gQr.
+ * Returns true on success. */
 static Boolean GenerateQr(void)
 {
     static char mecard[MECARD_CAP];
     FormType *frm = FrmGetActiveForm();
     UInt16 len;
 
-    len = BuildMecard(frm, mecard, MECARD_CAP);
+    CardFromFields(frm, &gCards[gCurrent]);
+    SaveAllPrefs();
+
+    len = BuildMecard(&gCards[gCurrent], mecard, MECARD_CAP);
     if (len == 0)
         return false;
-
-    SavePrefsFrom(frm);
 
     gQrValid = qrcodegen_encodeText(mecard, gTmp, gQr,
                     qrcodegen_Ecc_LOW, 1, QR_MAXVER,
                     qrcodegen_Mask_AUTO, true);
     return gQrValid;
+}
+
+/* Switch the active card slot: commit current edits, load the new slot. */
+static void SwitchCard(FormType *frm, UInt8 idx)
+{
+    if (idx >= NUM_CARDS || idx == gCurrent)
+        return;
+    CardFromFields(frm, &gCards[gCurrent]);
+    gCurrent = idx;
+    FieldsFromCard(frm, &gCards[gCurrent]);
+    FrmDrawForm(frm);
 }
 
 /* ---------------------------------------------------------------- */
@@ -258,31 +304,38 @@ static Boolean MainFormHandleEvent(EventType *e)
 
     switch (e->eType) {
     case frmOpenEvent:
+        FieldsFromCard(frm, &gCards[gCurrent]);
+        FrmSetControlGroupSelection(frm, CardGroup, Card1Button + gCurrent);
         FrmDrawForm(frm);
         handled = true;
         break;
 
     case frmCloseEvent:
-        SavePrefsFrom(frm);   /* persist edits on navigate-away / quit */
+        CardFromFields(frm, &gCards[gCurrent]);  /* commit edits */
+        SaveAllPrefs();                          /* persist on navigate / quit */
         break;
 
     case ctlSelectEvent:
-        if (e->data.ctlSelect.controlID == GenButton) {
-            if (GenerateQr())
-                FrmGotoForm(QRForm);
-            else
-                FrmAlert(TooBigAlert);
-            handled = true;
+        {
+            UInt16 id = e->data.ctlSelect.controlID;
+            if (id == GenButton) {
+                if (GenerateQr())
+                    FrmGotoForm(QRForm);
+                else
+                    FrmAlert(TooBigAlert);
+                handled = true;
+            } else if (id >= Card1Button && id <= Card5Button) {
+                SwitchCard(frm, (UInt8)(id - Card1Button));
+                handled = true;
+            }
         }
         break;
 
     case menuEvent:
         switch (e->data.menu.itemID) {
         case ClearCmd:
-            SetFieldText(frm, NameField,  "");
-            SetFieldText(frm, PhoneField, "");
-            SetFieldText(frm, EmailField, "");
-            SetFieldText(frm, OrgField,   "");
+            MemSet(&gCards[gCurrent], sizeof(gCards[gCurrent]), 0);
+            FieldsFromCard(frm, &gCards[gCurrent]);
             FrmDrawForm(frm);
             handled = true;
             break;
@@ -339,7 +392,6 @@ static Boolean AppHandleEvent(EventType *e)
         switch (formID) {
         case MainForm:
             FrmSetEventHandler(frm, MainFormHandleEvent);
-            LoadPrefsInto(frm);
             break;
         case QRForm:
             FrmSetEventHandler(frm, QRFormHandleEvent);
@@ -371,6 +423,7 @@ static void EventLoop(void)
 UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags)
 {
     if (cmd == sysAppLaunchCmdNormalLaunch) {
+        LoadAllPrefs();
         FrmGotoForm(MainForm);
         EventLoop();
         /* Triggers frmCloseEvent on open forms, which persists field edits. */
