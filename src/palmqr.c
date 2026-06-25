@@ -17,6 +17,13 @@
 
 #define MECARD_CAP      512
 
+/* Memo Pad source database (type/creator) + picker limits. */
+#define memoDbType      'DATA'
+#define memoDbCreator   'memo'
+#define MEMO_MAX_ITEMS  60          /* rows shown in the picker */
+#define MEMO_TITLE_LEN  40          /* chars of the first line shown */
+#define MEMO_TEXT_CAP   600         /* bytes we attempt to encode */
+
 #define appFileCreator  'PQRc'
 #define appPrefID       0x00
 #define appPrefVersion  2          /* v2: 5-card storage */
@@ -47,6 +54,12 @@ typedef struct {
 /* In-memory working copy of all cards + the active slot (0..NUM_CARDS-1). */
 static PalmQRCard gCards[NUM_CARDS];
 static UInt8      gCurrent = 0;
+
+/* Memo picker state (valid only while MemoForm is open). */
+static DmOpenRef  gMemoDb = NULL;
+static UInt16     gMemoCount = 0;
+static UInt16     gMemoRec[MEMO_MAX_ITEMS];     /* record index per list row */
+static char      *gMemoTitle[MEMO_MAX_ITEMS];   /* allocated first-line titles */
 
 /* ---------------------------------------------------------------- */
 /* Helpers                                                          */
@@ -293,6 +306,107 @@ static void SwitchCard(FormType *frm, UInt8 idx)
     FrmDrawForm(frm);
 }
 
+/* Pop up the system keyboard for the field that currently has focus. */
+static void ShowKeyboard(FormType *frm)
+{
+    if (FrmGetFocus(frm) == noFocus)
+        FrmSetFocus(frm, FrmGetObjectIndex(frm, NameField));
+    SysKeyboardDialog(kbdDefault);
+}
+
+/* ---------------------------------------------------------------- */
+/* Memo Pad -> QR                                                   */
+/* ---------------------------------------------------------------- */
+
+/* Release the title strings allocated for the picker and close the DB. */
+static void MemoCleanup(void)
+{
+    UInt16 i;
+    for (i = 0; i < gMemoCount; i++) {
+        if (gMemoTitle[i] != NULL) {
+            MemPtrFree(gMemoTitle[i]);
+            gMemoTitle[i] = NULL;
+        }
+    }
+    gMemoCount = 0;
+    if (gMemoDb != NULL) {
+        DmCloseDatabase(gMemoDb);
+        gMemoDb = NULL;
+    }
+}
+
+/* Open Memo Pad's database and fill the list with each memo's first line. */
+static void MemoBuildList(FormType *frm)
+{
+    ListType *lst = (ListType *)FrmGetObjectPtr(frm,
+                        FrmGetObjectIndex(frm, MemoList));
+    UInt16 total, i, n = 0;
+
+    gMemoCount = 0;
+    gMemoDb = DmOpenDatabaseByTypeCreator(memoDbType, memoDbCreator,
+                                          dmModeReadOnly);
+    if (gMemoDb == NULL) {
+        LstSetListChoices(lst, NULL, 0);
+        return;
+    }
+
+    total = DmNumRecords(gMemoDb);
+    for (i = 0; i < total && n < MEMO_MAX_ITEMS; i++) {
+        MemHandle h = DmQueryRecord(gMemoDb, i);
+        char *txt, *t;
+        UInt16 k = 0;
+
+        if (h == NULL)
+            continue;
+        txt = (char *)MemHandleLock(h);
+        t = (char *)MemPtrNew(MEMO_TITLE_LEN + 1);
+        if (t != NULL) {
+            while (txt != NULL && txt[k] != '\0' && txt[k] != '\n' &&
+                   k < MEMO_TITLE_LEN) {
+                t[k] = txt[k];
+                k++;
+            }
+            t[k] = '\0';
+            if (k == 0)
+                StrCopy(t, "(blank memo)");
+            gMemoTitle[n] = t;
+            gMemoRec[n] = i;
+            n++;
+        }
+        MemHandleUnlock(h);
+    }
+
+    gMemoCount = n;
+    LstSetListChoices(lst, gMemoTitle, gMemoCount);
+    LstSetSelection(lst, -1);
+}
+
+/* Encode the chosen memo's full text into gQr. Returns true on success. */
+static Boolean GenerateQrFromMemo(UInt16 row)
+{
+    static char buf[MEMO_TEXT_CAP];
+    MemHandle h;
+    char *txt;
+
+    if (row >= gMemoCount || gMemoDb == NULL)
+        return false;
+    h = DmQueryRecord(gMemoDb, gMemoRec[row]);
+    if (h == NULL)
+        return false;
+    txt = (char *)MemHandleLock(h);
+    StrNCopy(buf, txt, MEMO_TEXT_CAP - 1);
+    buf[MEMO_TEXT_CAP - 1] = '\0';
+    MemHandleUnlock(h);
+
+    if (buf[0] == '\0')
+        return false;
+
+    gQrValid = qrcodegen_encodeText(buf, gTmp, gQr,
+                    qrcodegen_Ecc_LOW, 1, QR_MAXVER,
+                    qrcodegen_Mask_AUTO, true);
+    return gQrValid;
+}
+
 /* ---------------------------------------------------------------- */
 /* Event handlers                                                   */
 /* ---------------------------------------------------------------- */
@@ -307,6 +421,9 @@ static Boolean MainFormHandleEvent(EventType *e)
         FieldsFromCard(frm, &gCards[gCurrent]);
         FrmSetControlGroupSelection(frm, CardGroup, Card1Button + gCurrent);
         FrmDrawForm(frm);
+        /* Give a field the insertion point so Graffiti / the silkscreen
+         * keyboard icon have a target to type into. */
+        FrmSetFocus(frm, FrmGetObjectIndex(frm, NameField));
         handled = true;
         break;
 
@@ -337,6 +454,16 @@ static Boolean MainFormHandleEvent(EventType *e)
             MemSet(&gCards[gCurrent], sizeof(gCards[gCurrent]), 0);
             FieldsFromCard(frm, &gCards[gCurrent]);
             FrmDrawForm(frm);
+            handled = true;
+            break;
+        case KeyboardCmd:
+            ShowKeyboard(frm);
+            handled = true;
+            break;
+        case MemoCmd:
+            CardFromFields(frm, &gCards[gCurrent]);  /* keep edits */
+            SaveAllPrefs();
+            FrmGotoForm(MemoForm);
             handled = true;
             break;
         case AboutCmd:
@@ -383,6 +510,47 @@ static Boolean QRFormHandleEvent(EventType *e)
     return handled;
 }
 
+static Boolean MemoFormHandleEvent(EventType *e)
+{
+    Boolean handled = false;
+    FormType *frm = FrmGetActiveForm();
+
+    switch (e->eType) {
+    case frmOpenEvent:
+        MemoBuildList(frm);
+        FrmDrawForm(frm);
+        if (gMemoCount == 0)
+            FrmAlert(NoMemoAlert);
+        handled = true;
+        break;
+
+    case frmCloseEvent:
+        MemoCleanup();
+        break;
+
+    case lstSelectEvent:
+        if (e->data.lstSelect.listID == MemoList) {
+            if (GenerateQrFromMemo(e->data.lstSelect.selection))
+                FrmGotoForm(QRForm);
+            else
+                FrmAlert(TooBigAlert);
+            handled = true;
+        }
+        break;
+
+    case ctlSelectEvent:
+        if (e->data.ctlSelect.controlID == MemoCancelBtn) {
+            FrmGotoForm(MainForm);
+            handled = true;
+        }
+        break;
+
+    default:
+        break;
+    }
+    return handled;
+}
+
 static Boolean AppHandleEvent(EventType *e)
 {
     if (e->eType == frmLoadEvent) {
@@ -395,6 +563,9 @@ static Boolean AppHandleEvent(EventType *e)
             break;
         case QRForm:
             FrmSetEventHandler(frm, QRFormHandleEvent);
+            break;
+        case MemoForm:
+            FrmSetEventHandler(frm, MemoFormHandleEvent);
             break;
         }
         return true;

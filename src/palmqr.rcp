@@ -31,6 +31,8 @@ BEGIN
     FIELD ID OrgField   AT (46 84 110 12) UNDERLINED SINGLELINE MAXCHARS 60
 
     BUTTON "Generate QR" ID GenButton AT (40 108 80 14)
+
+    GRAFFITISTATEINDICATOR AT (150 150)
 END
 
 /* ---- QR display form: drawn by code ---- */
@@ -41,12 +43,26 @@ BEGIN
     BUTTON "Done" ID DoneButton AT (60 146 40 12)
 END
 
+/* ---- Memo picker: list of Memo Pad memos to turn into a QR ---- */
+FORM ID MemoForm AT (0 0 160 160)
+USABLE
+BEGIN
+    TITLE "Memo -> QR"
+    LIST "" ID MemoList AT (2 18 156 124) VISIBLEITEMS 11
+    BUTTON "Cancel" ID MemoCancelBtn AT (58 146 44 12)
+END
+
 MENU ID MainMenu
 BEGIN
     PULLDOWN "Card"
     BEGIN
-        MENUITEM "Clear fields" ID ClearCmd  "C"
+        MENUITEM "Clear fields" ID ClearCmd     "C"
+        MENUITEM "Keyboard"     ID KeyboardCmd   "K"
         MENUITEM "About"        ID AboutCmd
+    END
+    PULLDOWN "Memo"
+    BEGIN
+        MENUITEM "Memo to QR"   ID MemoCmd       "M"
     END
 END
 
@@ -54,7 +70,7 @@ ALERT ID AboutAlert
 INFORMATION
 BEGIN
     TITLE "About PalmQR"
-    MESSAGE "PalmQR Card\nStore up to 5 contacts (tap 1-5 to switch). Fill a card, tap Generate QR, then scan with an iPhone or Android camera to add it (vCard / MECARD)."
+    MESSAGE "PalmQR Card\nStore up to 5 contacts (tap 1-5 to switch), or use Menu > Memo to turn a Memo Pad note into a QR. Generate, then scan with an iPhone or Android camera. Menu > Keyboard opens the on-screen keyboard."
     BUTTONS "OK"
 END
 
@@ -62,6 +78,14 @@ ALERT ID TooBigAlert
 WARNING
 BEGIN
     TITLE "Too much data"
-    MESSAGE "The contact is too large to fit in a QR code. Please shorten the fields."
+    MESSAGE "This is too large to fit in a QR code. Please shorten the text (a QR code holds roughly 270 characters)."
+    BUTTONS "OK"
+END
+
+ALERT ID NoMemoAlert
+INFORMATION
+BEGIN
+    TITLE "No memos"
+    MESSAGE "No Memo Pad memos were found on this device."
     BUTTONS "OK"
 END

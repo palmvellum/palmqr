@@ -22,13 +22,21 @@
 #define QRForm          1100
 #define DoneButton      1110
 
+/* Memo picker form */
+#define MemoForm        1120
+#define MemoList        1130
+#define MemoCancelBtn   1140
+
 /* Menu */
 #define MainMenu        1200
 #define ClearCmd        1210
 #define AboutCmd        1220
+#define MemoCmd         1230
+#define KeyboardCmd     1240
 
 /* String / alert */
 #define AboutAlert      1300
 #define TooBigAlert     1310
+#define NoMemoAlert     1320
 
 #endif /* PALMQR_RES_H */
